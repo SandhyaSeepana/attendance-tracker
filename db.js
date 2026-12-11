@@ -1,11 +1,12 @@
-const path = require('node:path');
-const { createClient } = require('@libsql/client');
+const { createClient } = require('@libsql/client/web');
 
-const LOCAL_DB_URL = `file:${path.join(__dirname, 'attendance.db')}`;
+if (!process.env.TURSO_DATABASE_URL) {
+  throw new Error('TURSO_DATABASE_URL environment variable is required.');
+}
 
 const db = createClient({
-  url: process.env.TURSO_DATABASE_URL || LOCAL_DB_URL,
-  authToken: process.env.TURSO_AUTH_TOKEN || undefined,
+  url: process.env.TURSO_DATABASE_URL,
+  authToken: process.env.TURSO_AUTH_TOKEN,
 });
 
 /** Initialize schema, migrate columns if needed, and seed default staff. */
