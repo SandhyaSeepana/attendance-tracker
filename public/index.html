@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Staff Attendance &amp; Work Tracker</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"></div>
+        <div>
+          <h1>Staff Attendance &amp; Work Tracker</h1>
+          <p class="brand-sub">Daily attendance, work notes &amp; monthly summary</p>
+        </div>
+      </div>
+      <div class="today-pill" aria-label="Today's date">
+        <span class="today-dot" aria-hidden="true"></span>
+        <span id="today-date-label">Loading...</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-shell">
+    <!-- Top KPI Strip: Today's Overview -->
+    <section class="kpi-strip" aria-label="Today's Dashboard">
+      <div id="today-staff-status" class="kpi-staff-group">
+        <!-- Populated by app.js -->
+      </div>
+      <div class="kpi-card kpi-present">
+        <span class="kpi-label">Total Present Today</span>
+        <span class="kpi-value" id="today-present-count">0</span>
+      </div>
+      <div class="kpi-card kpi-absent">
+        <span class="kpi-label">Total Absent Today</span>
+        <span class="kpi-value" id="today-absent-count">0</span>
+      </div>
+    </section>
+
+    <!-- Main Full-Width Two-Column Workspace -->
+    <div class="workspace-grid">
+      <!-- Left Column: Daily Attendance & Work -->
+      <section class="panel" aria-labelledby="tracker-heading">
+        <div class="panel-header">
+          <div>
+            <h2 id="tracker-heading">Mark Attendance &amp; Work</h2>
+            <p class="panel-sub">Select a date — changes save automatically</p>
+          </div>
+          <div class="controls-row">
+            <label for="attendance-date" class="sr-only">Select date</label>
+            <input type="date" id="attendance-date" class="input-picker" />
+            <button type="button" id="jump-today-btn" class="btn-soft">Today</button>
+          </div>
+        </div>
+
+        <div id="save-banner" class="save-banner" role="status" aria-live="polite"></div>
+
+        <div id="attendance-list" class="staff-grid">
+          <!-- Populated by app.js -->
+        </div>
+      </section>
+
+      <!-- Right Column: Monthly Attendance Report -->
+      <section class="panel" aria-labelledby="report-heading">
+        <div class="panel-header">
+          <div>
+            <h2 id="report-heading">Monthly Report</h2>
+            <p class="panel-sub">Attendance summary &amp; history</p>
+          </div>
+          <div class="controls-row">
+            <label for="report-month" class="sr-only">Select month</label>
+            <input type="month" id="report-month" class="input-picker" />
+          </div>
+        </div>
+
+        <div id="report-container" class="report-stack">
+          <!-- Populated by app.js -->
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
