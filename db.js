@@ -9,6 +9,38 @@ const db = createClient({
   authToken: process.env.TURSO_AUTH_TOKEN,
 });
 
+const APP_TIMEZONE = process.env.APP_TIMEZONE || 'Asia/Kolkata';
+
+function getLocalDateISO() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: APP_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function isSunday(isoDate) {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 0;
+}
+
+function isCleaningDuty(member) {
+  return (
+    Number(member.id) === 2 ||
+    /clean/i.test(member.role || '') ||
+    /clean/i.test(member.name || '')
+  );
+}
+
+function isCookingDuty(member) {
+  return (
+    Number(member.id) === 1 ||
+    /cook/i.test(member.role || '') ||
+    /cook/i.test(member.name || '')
+  );
+}
+
 /** Initialize schema, migrate columns if needed, and seed default staff. */
 async function initDb() {
   await db.execute('PRAGMA foreign_keys = ON;');
@@ -28,6 +60,7 @@ async function initDb() {
       staff_id INTEGER NOT NULL,
       date TEXT NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('present', 'absent')),
+      session_type TEXT NOT NULL DEFAULT 'full',
       work_note TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE(staff_id, date),
@@ -39,6 +72,12 @@ async function initDb() {
   const hasSalary = colsRes.rows.some((row) => row.name === 'monthly_salary');
   if (!hasSalary) {
     await db.execute('ALTER TABLE staff ADD COLUMN monthly_salary REAL NOT NULL DEFAULT 0;');
+  }
+
+  const attColsRes = await db.execute('PRAGMA table_info(attendance)');
+  const hasSessionType = attColsRes.rows.some((row) => row.name === 'session_type');
+  if (!hasSessionType) {
+    await db.execute("ALTER TABLE attendance ADD COLUMN session_type TEXT NOT NULL DEFAULT 'full';");
   }
 
   const countRes = await db.execute('SELECT COUNT(*) AS count FROM staff');
@@ -94,6 +133,7 @@ async function getAttendanceByDate(date) {
         s.name,
         s.role,
         a.status,
+        COALESCE(a.session_type, 'full') AS session_type,
         COALESCE(a.work_note, '') AS work_note,
         a.updated_at
       FROM staff s
@@ -103,21 +143,44 @@ async function getAttendanceByDate(date) {
     `,
     args: [date],
   });
-  return res.rows;
+
+  const sunday = isSunday(date);
+  return res.rows.map((row) => {
+    const member = { id: row.staff_id, name: row.name, role: row.role };
+    const cooking = isCookingDuty(member);
+    const autoSunday = sunday && isCleaningDuty(member);
+    if (autoSunday) {
+      return {
+        ...row,
+        status: 'present',
+        session_type: 'full',
+        work_note: row.work_note || 'Sunday (Paid)',
+        auto_sunday: true,
+        is_cooking_duty: cooking,
+      };
+    }
+    return {
+      ...row,
+      auto_sunday: false,
+      is_cooking_duty: cooking,
+    };
+  });
 }
 
 /** Insert or update attendance for (staff_id, date) without creating duplicates. */
-async function upsertAttendance({ staffId, date, status, workNote }) {
+async function upsertAttendance({ staffId, date, status, workNote, sessionType = 'full' }) {
+  const normalizedSession = status === 'present' && sessionType === 'half' ? 'half' : 'full';
   await db.execute({
     sql: `
-      INSERT INTO attendance (staff_id, date, status, work_note, updated_at)
-      VALUES (?, ?, ?, ?, datetime('now'))
+      INSERT INTO attendance (staff_id, date, status, session_type, work_note, updated_at)
+      VALUES (?, ?, ?, ?, ?, datetime('now'))
       ON CONFLICT(staff_id, date) DO UPDATE SET
         status = excluded.status,
+        session_type = excluded.session_type,
         work_note = excluded.work_note,
         updated_at = datetime('now')
     `,
-    args: [staffId, date, status, workNote],
+    args: [staffId, date, status, normalizedSession, workNote],
   });
 
   const res = await db.execute({
@@ -128,6 +191,7 @@ async function upsertAttendance({ staffId, date, status, workNote }) {
         s.role,
         a.date,
         a.status,
+        a.session_type,
         a.work_note,
         a.updated_at
       FROM staff s
@@ -143,6 +207,7 @@ async function upsertAttendance({ staffId, date, status, workNote }) {
 async function getMonthlyReport(month) {
   const [year, mon] = month.split('-').map(Number);
   const daysInMonth = new Date(year, mon, 0).getDate();
+  const todayISO = getLocalDateISO();
 
   const staffList = await getStaff();
   const prefix = `${month}-%`;
@@ -151,7 +216,7 @@ async function getMonthlyReport(month) {
   for (const member of staffList) {
     const res = await db.execute({
       sql: `
-        SELECT date, status, work_note
+        SELECT date, status, COALESCE(session_type, 'full') AS session_type, work_note
         FROM attendance
         WHERE staff_id = ? AND date LIKE ?
         ORDER BY date DESC
@@ -159,9 +224,32 @@ async function getMonthlyReport(month) {
       args: [member.id, prefix],
     });
 
-    const history = res.rows;
+    const cleaningMember = isCleaningDuty(member);
+    const cookingMember = isCookingDuty(member);
+    const byDate = new Map(res.rows.map((r) => [r.date, r]));
+
+    if (cleaningMember) {
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dateStr = `${month}-${String(day).padStart(2, '0')}`;
+        if (dateStr <= todayISO && isSunday(dateStr)) {
+          const existing = byDate.get(dateStr);
+          byDate.set(dateStr, {
+            date: dateStr,
+            status: 'present',
+            session_type: 'full',
+            work_note: (existing && existing.work_note) || 'Sunday (Paid)',
+          });
+        }
+      }
+    }
+
+    const history = Array.from(byDate.values()).sort((a, b) => b.date.localeCompare(a.date));
     const totalDays = history.length;
     const presentDays = history.filter((r) => r.status === 'present').length;
+    const halfDays = cookingMember
+      ? history.filter((r) => r.status === 'present' && r.session_type === 'half').length
+      : 0;
+    const fullDays = presentDays - halfDays;
     const absentDays = history.filter((r) => r.status === 'absent').length;
     const percentage = totalDays > 0 ? Math.round((presentDays / totalDays) * 100) : 0;
     const monthlySalary = Number(member.monthly_salary) || 0;
@@ -171,11 +259,14 @@ async function getMonthlyReport(month) {
       staff_id: member.id,
       name: member.name,
       role: member.role,
+      is_cooking_duty: cookingMember,
       monthly_salary: monthlySalary,
       calculated_salary: calculatedSalary,
       days_in_month: daysInMonth,
       total_days: totalDays,
       present_days: presentDays,
+      full_days: fullDays,
+      half_days: halfDays,
       absent_days: absentDays,
       percentage,
       history,
@@ -192,4 +283,8 @@ module.exports = {
   getAttendanceByDate,
   upsertAttendance,
   getMonthlyReport,
+  isSunday,
+  isCleaningDuty,
+  isCookingDuty,
+  getLocalDateISO,
 };

@@ -4,20 +4,14 @@ const {
   getAttendanceByDate,
   upsertAttendance,
   getMonthlyReport,
+  isSunday,
+  isCleaningDuty,
+  isCookingDuty,
+  getLocalDateISO,
 } = require('./db');
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_RE = /^\d{4}-\d{2}$/;
-const APP_TIMEZONE = process.env.APP_TIMEZONE || 'Asia/Kolkata';
-
-function getLocalDateISO() {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: APP_TIMEZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date());
-}
 
 /**
  * Shared framework-agnostic API router used by both server.js and Netlify Functions.
@@ -79,6 +73,7 @@ async function handleApiRequest({ method, pathname, query = {}, body = {} }) {
     const date = typeof body.date === 'string' ? body.date.trim() : '';
     const status = typeof body.status === 'string' ? body.status.trim() : '';
     const workNote = typeof body.work_note === 'string' ? body.work_note.trim().slice(0, 300) : '';
+    const requestedSession = body.session_type === 'half' ? 'half' : 'full';
 
     if (!Number.isInteger(staffId) || staffId <= 0) {
       return { statusCode: 400, data: { error: 'Valid staff_id is required.' } };
@@ -94,12 +89,16 @@ async function handleApiRequest({ method, pathname, query = {}, body = {} }) {
     }
 
     const staffList = await getStaff();
-    const staffExists = staffList.some((s) => Number(s.id) === staffId);
-    if (!staffExists) {
+    const staffMember = staffList.find((s) => Number(s.id) === staffId);
+    if (!staffMember) {
       return { statusCode: 404, data: { error: 'Staff member not found.' } };
     }
+    if (isSunday(date) && isCleaningDuty(staffMember)) {
+      return { statusCode: 400, data: { error: 'Sundays are automatically marked present for cleaning duty.' } };
+    }
 
-    const record = await upsertAttendance({ staffId, date, status, workNote });
+    const sessionType = isCookingDuty(staffMember) && status === 'present' ? requestedSession : 'full';
+    const record = await upsertAttendance({ staffId, date, status, workNote, sessionType });
     return { statusCode: 200, data: { record } };
   }
 

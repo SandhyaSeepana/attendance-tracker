@@ -70,8 +70,12 @@ async function fetchJson(url, options = {}) {
   return data;
 }
 
-function statusBadge(status) {
-  if (status === 'present') return '<span class="badge badge-present">Present</span>';
+function statusBadge(status, sessionType) {
+  if (status === 'present') {
+    return sessionType === 'half'
+      ? '<span class="badge badge-half">Present (Half Day)</span>'
+      : '<span class="badge badge-present">Present</span>';
+  }
   if (status === 'absent') return '<span class="badge badge-absent">Absent</span>';
   return '<span class="badge badge-unmarked">Not Marked</span>';
 }
@@ -95,14 +99,14 @@ async function loadTodayDashboard() {
           <div class="kpi-staff-name">${escapeHtml(r.name)}</div>
           <span class="kpi-staff-role">${escapeHtml(r.role)}</span>
         </div>
-        ${statusBadge(r.status)}
+        ${statusBadge(r.status, r.session_type)}
       </div>
     `
     )
     .join('');
 }
 
-async function saveAttendanceRecord(staffId, status, workNote) {
+async function saveAttendanceRecord(staffId, status, workNote, sessionType = 'full') {
   try {
     await fetchJson('/api/attendance', {
       method: 'PUT',
@@ -110,6 +114,7 @@ async function saveAttendanceRecord(staffId, status, workNote) {
         staff_id: staffId,
         date: selectedDate,
         status,
+        session_type: sessionType,
         work_note: workNote,
       }),
     });
@@ -141,13 +146,16 @@ async function loadDailyAttendance() {
       const isEditing = editingStaffId === r.staff_id;
       const presentActive = r.status === 'present' ? 'active' : '';
       const absentActive = r.status === 'absent' ? 'active' : '';
+      const sessionType = r.session_type === 'half' ? 'half' : 'full';
+      const fullActive = r.status === 'present' && sessionType === 'full' ? 'active' : '';
+      const halfActive = r.status === 'present' && sessionType === 'half' ? 'active' : '';
       const notePlaceholder =
         r.staff_id === 1
           ? 'e.g., Prepared lunch and cleaned kitchen'
           : 'e.g., Cleaned office and meeting room';
 
       return `
-      <div class="staff-card" data-staff-id="${r.staff_id}" data-status="${r.status || ''}">
+      <div class="staff-card" data-staff-id="${r.staff_id}" data-status="${r.status || ''}" data-session="${sessionType}">
         <div class="staff-header">
           ${
             isEditing
@@ -166,42 +174,71 @@ async function loadDailyAttendance() {
               </div>
               <p class="staff-role">${escapeHtml(r.role)}</p>
             </div>
-            ${statusBadge(r.status)}
+            ${statusBadge(r.status, r.session_type)}
           `
           }
         </div>
 
-        <div class="attendance-buttons">
-          <button type="button" class="btn-status btn-present ${presentActive}" data-staff-id="${r.staff_id}" data-status="present" ${isPastDate ? 'disabled' : ''}>
-            Present
-          </button>
-          <button type="button" class="btn-status btn-absent ${absentActive}" data-staff-id="${r.staff_id}" data-status="absent" ${isPastDate ? 'disabled' : ''}>
-            Absent
-          </button>
-        </div>
-
-        <div class="note-group">
-          <label for="note-${r.staff_id}">Work Note (optional)</label>
-          <input
-            type="text"
-            id="note-${r.staff_id}"
-            class="note-input"
-            data-staff-id="${r.staff_id}"
-            value="${escapeHtml(r.work_note)}"
-            placeholder="${notePlaceholder}"
-            maxlength="300"
-            ${isPastDate ? 'disabled' : ''}
-          />
-          <div class="note-hint">
-            ${
-              isPastDate
-                ? 'Locked for completed days.'
-                : r.status
-                  ? 'Saves automatically when you finish typing.'
-                  : 'Select Present or Absent to save attendance & note.'
-            }
+        ${
+          r.auto_sunday
+            ? `
+          <div class="sunday-paid-box">
+            <span class="sunday-paid-title">Sunday — Always Present (Paid)</span>
+            <span class="sunday-paid-sub">No attendance required on Sundays for cleaning duty.</span>
           </div>
-        </div>
+        `
+            : `
+          <div class="attendance-buttons">
+            <button type="button" class="btn-status btn-present ${presentActive}" data-staff-id="${r.staff_id}" data-status="present" ${isPastDate ? 'disabled' : ''}>
+              Present
+            </button>
+            <button type="button" class="btn-status btn-absent ${absentActive}" data-staff-id="${r.staff_id}" data-status="absent" ${isPastDate ? 'disabled' : ''}>
+              Absent
+            </button>
+          </div>
+
+          ${
+            r.is_cooking_duty
+              ? `
+            <div class="session-group">
+              <span class="session-label">Cooking Session</span>
+              <div class="session-buttons">
+                <button type="button" class="btn-session ${fullActive}" data-staff-id="${r.staff_id}" data-session="full" ${isPastDate ? 'disabled' : ''}>
+                  Afternoon &amp; Night
+                </button>
+                <button type="button" class="btn-session btn-session-half ${halfActive}" data-staff-id="${r.staff_id}" data-session="half" ${isPastDate ? 'disabled' : ''}>
+                  Afternoon Only (Half Day)
+                </button>
+              </div>
+            </div>
+          `
+              : ''
+          }
+
+          <div class="note-group">
+            <label for="note-${r.staff_id}">Work Note (optional)</label>
+            <input
+              type="text"
+              id="note-${r.staff_id}"
+              class="note-input"
+              data-staff-id="${r.staff_id}"
+              value="${escapeHtml(r.work_note)}"
+              placeholder="${notePlaceholder}"
+              maxlength="300"
+              ${isPastDate ? 'disabled' : ''}
+            />
+            <div class="note-hint">
+              ${
+                isPastDate
+                  ? 'Locked for completed days.'
+                  : r.status
+                    ? 'Saves automatically when you finish typing.'
+                    : 'Select Present or Absent to save attendance & note.'
+              }
+            </div>
+          </div>
+        `
+        }
       </div>
     `;
     })
@@ -229,7 +266,7 @@ async function loadMonthlyReport() {
                 <li class="history-item">
                   <div class="history-item-top">
                     <span class="history-date">${escapeHtml(item.date)}</span>
-                    ${statusBadge(item.status)}
+                    ${statusBadge(item.status, item.session_type)}
                   </div>
                   ${item.work_note ? `<span class="history-note">${escapeHtml(item.work_note)}</span>` : ''}
                 </li>
@@ -245,7 +282,7 @@ async function loadMonthlyReport() {
           <h3>${escapeHtml(member.name)}</h3>
           <span class="pct-pill">${member.percentage}% Attendance</span>
         </div>
-        <div class="stats-row">
+        <div class="stats-row ${member.is_cooking_duty ? 'stats-row-4' : ''}">
           <div class="stat-box">
             <span class="stat-num">${member.total_days}</span>
             <span class="stat-label">Working Days</span>
@@ -254,6 +291,16 @@ async function loadMonthlyReport() {
             <span class="stat-num">${member.present_days}</span>
             <span class="stat-label">Present</span>
           </div>
+          ${
+            member.is_cooking_duty
+              ? `
+            <div class="stat-box half">
+              <span class="stat-num">${member.half_days}</span>
+              <span class="stat-label">Half Days</span>
+            </div>
+          `
+              : ''
+          }
           <div class="stat-box absent">
             <span class="stat-num">${member.absent_days}</span>
             <span class="stat-label">Absent</span>
@@ -325,22 +372,55 @@ attendanceList.addEventListener('click', async (e) => {
     const card = statusBtn.closest('.staff-card');
     const noteInput = card.querySelector('.note-input');
     const workNote = noteInput ? noteInput.value.trim() : '';
+    const sessionType = status === 'present' ? (card.dataset.session || 'full') : 'full';
 
     // Update UI immediately for snappy feedback
     card.dataset.status = status;
     card.querySelectorAll('.btn-status').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.status === status);
     });
+    card.querySelectorAll('.btn-session').forEach((btn) => {
+      btn.classList.toggle('active', status === 'present' && btn.dataset.session === sessionType);
+    });
     const badge = card.querySelector('.badge');
     if (badge) {
-      badge.outerHTML = statusBadge(status);
+      badge.outerHTML = statusBadge(status, sessionType);
     }
     const hint = card.querySelector('.note-hint');
     if (hint) {
       hint.textContent = 'Saves automatically when you finish typing.';
     }
 
-    await saveAttendanceRecord(staffId, status, workNote);
+    await saveAttendanceRecord(staffId, status, workNote, sessionType);
+    return;
+  }
+
+  const sessionBtn = e.target.closest('.btn-session');
+  if (sessionBtn) {
+    const staffId = Number(sessionBtn.dataset.staffId);
+    const sessionType = sessionBtn.dataset.session;
+    const card = sessionBtn.closest('.staff-card');
+    const noteInput = card.querySelector('.note-input');
+    const workNote = noteInput ? noteInput.value.trim() : '';
+
+    card.dataset.status = 'present';
+    card.dataset.session = sessionType;
+    card.querySelectorAll('.btn-status').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.status === 'present');
+    });
+    card.querySelectorAll('.btn-session').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.session === sessionType);
+    });
+    const badge = card.querySelector('.badge');
+    if (badge) {
+      badge.outerHTML = statusBadge('present', sessionType);
+    }
+    const hint = card.querySelector('.note-hint');
+    if (hint) {
+      hint.textContent = 'Saves automatically when you finish typing.';
+    }
+
+    await saveAttendanceRecord(staffId, 'present', workNote, sessionType);
     return;
   }
 
@@ -389,7 +469,8 @@ attendanceList.addEventListener('change', async (e) => {
   if (!status) return;
 
   const staffId = Number(noteInput.dataset.staffId);
-  await saveAttendanceRecord(staffId, status, noteInput.value.trim());
+  const sessionType = card.dataset.session || 'full';
+  await saveAttendanceRecord(staffId, status, noteInput.value.trim(), sessionType);
 });
 
 reportContainer.addEventListener('click', async (e) => {

@@ -217,6 +217,11 @@ body {
   color: var(--green-text);
 }
 
+.badge-half {
+  background: #fef3c7;
+  color: #b45309;
+}
+
 .badge-absent {
   background: var(--red-bg);
   color: var(--red-text);
@@ -467,6 +472,80 @@ body {
   cursor: not-allowed;
 }
 
+.sunday-paid-box {
+  background: var(--green-bg);
+  border: 1px solid var(--green-border);
+  border-radius: 9px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sunday-paid-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--green-text);
+}
+
+.sunday-paid-sub {
+  font-size: 0.82rem;
+  color: #166534;
+}
+
+/* Cooking Session Selector */
+.session-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.session-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.session-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.btn-session {
+  padding: 9px 10px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  border-radius: 8px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.btn-session:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-hover);
+}
+
+.btn-session.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.btn-session-half.active {
+  background: #d97706;
+  border-color: #d97706;
+  color: #ffffff;
+}
+
+.btn-session:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
 .note-group label {
   display: block;
   font-size: 0.82rem;
@@ -543,6 +622,10 @@ body {
   margin-bottom: 12px;
 }
 
+.stats-row.stats-row-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
 .stat-box {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -555,6 +638,12 @@ body {
   background: var(--green-bg);
   border-color: var(--green-border);
   color: var(--green-text);
+}
+
+.stat-box.half {
+  background: #fef3c7;
+  border-color: #fcd34d;
+  color: #b45309;
 }
 
 .stat-box.absent {
@@ -827,5 +916,9 @@ body {
 
   .stat-box {
     padding: 8px 6px;
+  }
+
+  .stats-row.stats-row-4 {
+    grid-template-columns: repeat(2, 1fr);
   }
 }
